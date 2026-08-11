@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 24px 16px;
+      color: #1a1a1a;
+      background: #fafafa;
+    }
+    h1 { font-size: 1.3em; margin-bottom: 4px; }
+    .subtitle { color: #666; margin-bottom: 24px; font-size: 0.95em; }
+    .card {
+      background: #fff;
+      border: 1px solid #e0e0e0;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    label { display: block; font-size: 0.85em; color: #555; margin-bottom: 4px; }
+    input[type=text] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 1em;
+      box-sizing: border-box;
+      margin-bottom: 12px;
+    }
+    .topic-label { font-size: 0.85em; color: #888; text-transform: uppercase; letter-spacing: 0.03em; }
+    .questions { font-size: 1.1em; line-height: 1.5; margin: 8px 0 16px 0; }
+    .questions ol { padding-left: 20px; margin: 0; }
+    button {
+      font-size: 0.95em;
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+      margin-right: 8px;
+    }
+    .btn-primary { background: #2d6cdf; color: #fff; }
+    .btn-secondary { background: #eee; color: #333; }
+    .btn-record { background: #d93025; color: #fff; }
+    .btn-record.recording { background: #a8261a; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #timer { font-size: 1.4em; font-weight: 600; margin: 12px 0; font-variant-numeric: tabular-nums; }
+    .hidden { display: none; }
+    .score-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee; }
+    .score-row:last-child { border-bottom: none; }
+    .score-name { font-weight: 600; }
+    .score-value { font-size: 1.1em; font-weight: 700; }
+    .composite { text-align: center; padding: 16px; }
+    .composite .num { font-size: 2.4em; font-weight: 700; color: #2d6cdf; }
+    .feedback-text { color: #444; font-size: 0.92em; margin-top: 4px; line-height: 1.4; }
+    .length-note { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9em; }
+    .length-note.warning { background: #fff4e5; color: #8a5a00; }
+    .length-note.positive { background: #e6f4ea; color: #1e7e34; }
+    .zero-banner { background: #fdecea; color: #b3261e; padding: 14px; border-radius: 8px; font-weight: 600; margin-bottom: 16px; }
+    .error-banner { background: #fdecea; color: #b3261e; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9em; white-space: pre-wrap; }
+    .transcript { background: #f5f5f5; padding: 12px; border-radius: 8px; font-size: 0.9em; color: #333; white-space: pre-wrap; }
+    #status { color: #888; font-size: 0.9em; margin-top: 8px; }
+  </style>
+</head>
+<body>
+
+  <h1>Oral Bagrut Practice — Part A</h1>
+  <div class="subtitle">Personal question · practice and get feedback</div>
+  <div id="globalError" class="error-banner hidden"></div>
+
+  <!-- ===== SETUP ===== -->
+  <div class="card" id="setupCard">
+    <label for="studentName">Your name</label>
+    <input type="text" id="studentName" placeholder="Full name">
+    <button class="btn-primary" onclick="startSession()">Start</button>
+  </div>
+
+  <!-- ===== QUESTION + UPLOAD ===== -->
+  <div class="card hidden" id="questionCard">
+    <div class="topic-label">Today I'd like you to talk about…</div>
+    <div class="questions" id="questionsText"></div>
+    <button class="btn-secondary" id="playBtn" onclick="playQuestion()">🔊 Play question</button>
+    <hr style="margin:16px 0; border:none; border-top:1px solid #eee;">
+    <button class="btn-record" id="recordOpenBtn" onclick="openRecorder()">🎙️ Record my answer</button>
+    <div style="margin:14px 0; color:#888; font-size:0.85em;">— or —</div>
+    <label for="audioFile">Upload an audio file (e.g. recorded on your phone):</label>
+    <input type="file" id="audioFile" accept="audio/*" onchange="onFileSelected(event)">
+    <div class="hidden" id="filePreview">
+      <audio id="audioPreview" controls style="width:100%; margin:10px 0;"></audio>
+    </div>
+    <button class="btn-primary hidden" id="submitBtn" onclick="submitRecording()">Submit</button>
+    <div id="status"></div>
+  </div>
+
+  <!-- ===== RESULTS ===== -->
+  <div class="card hidden" id="resultsCard">
+    <div id="resultsContent"></div>
+    <button class="btn-primary" onclick="nextQuestion()">Try another question</button>
+  </div>
+
+  <script>
+    var currentQuestion = null;
+    var currentEmail = null;
+    var currentStudentName = null;
+    var isFirstAttemptOnThisQuestion = true;
+
+    // TODO: replace with your live GitHub Pages URL once set up (step-by-step given separately)
+    var BRIDGE_URL = 'https://YOUR-GITHUB-USERNAME.github.io/oral-bagrut-recorder/';
+
+    var pendingAudio = null; // { base64, mimeType, duration } — from either the bridge or a file upload
+
+    function showError(message) {
+      var el = document.getElementById('globalError');
+      el.textContent = message;
+      el.classList.remove('hidden');
+    }
+    function clearError() {
+      document.getElementById('globalError').classList.add('hidden');
+    }
+
+    function startSession() {
+      clearError();
+      currentStudentName = document.getElementById('studentName').value.trim();
+      if (!currentStudentName) { alert('Please enter your name.'); return; }
+      google.script.run
+        .withSuccessHandler(function(email) {
+          currentEmail = email;
+          if (!currentEmail) {
+            showError('Could not detect your Google account email (it came back blank). This is usually a deployment setting — see the note below the form.');
+          }
+          loadNextQuestion();
+        })
+        .withFailureHandler(function(err) {
+          showError('Error getting your account info: ' + err.message);
+        })
+        .getCurrentUserEmail();
+    }
+
+    function loadNextQuestion() {
+      clearError();
+      document.getElementById('setupCard').classList.add('hidden');
+      document.getElementById('resultsCard').classList.add('hidden');
+      document.getElementById('questionCard').classList.add('hidden');
+      google.script.run
+        .withSuccessHandler(function(question) {
+          currentQuestion = question;
+          isFirstAttemptOnThisQuestion = true;
+          renderQuestion();
+        })
+        .withFailureHandler(function(err) {
+          showError('Error loading question: ' + err.message);
+          document.getElementById('setupCard').classList.remove('hidden');
+        })
+        .getNextQuestion(currentEmail);
+    }
+
+    function renderQuestion() {
+      var html = '<ol>';
+      currentQuestion.questions.forEach(function(q) { html += '<li>' + escapeHtml(q) + '</li>'; });
+      html += '</ol>';
+      document.querySelector('.topic-label').textContent = "Today I'd like you to talk about… " + currentQuestion.topic;
+      document.getElementById('questionsText').innerHTML = html;
+      document.getElementById('questionCard').classList.remove('hidden');
+      resetUploadUI();
+    }
+
+    function getPreferredVoice() {
+      var voices = speechSynthesis.getVoices();
+      if (!voices.length) return null;
+      // Network/"Google" voices sound far less robotic than default local OS voices
+      var preferred = voices.find(function(v) { return /Google/i.test(v.name) && /en/i.test(v.lang); });
+      if (!preferred) preferred = voices.find(function(v) { return v.lang === 'en-US'; });
+      if (!preferred) preferred = voices.find(function(v) { return /^en/i.test(v.lang); });
+      return preferred || voices[0];
+    }
+
+    function playQuestion() {
+      if (!('speechSynthesis' in window)) { alert('Text-to-speech is not supported in this browser.'); return; }
+      var intro = "Today I'd like you to talk about " + currentQuestion.topic + ". ";
+      var full = intro + currentQuestion.questions.join(' ');
+      var utterance = new SpeechSynthesisUtterance(full);
+      utterance.rate = 0.95;
+      var voice = getPreferredVoice();
+      if (voice) utterance.voice = voice;
+      speechSynthesis.speak(utterance);
+    }
+
+    function openRecorder() {
+      clearError();
+      var win = window.open(BRIDGE_URL, 'recorder', 'width=420,height=420');
+      if (!win) {
+        showError('The recording popup was blocked. Please allow popups for this site, or use the file upload option below instead.');
+      }
+    }
+
+    window.addEventListener('message', function (event) {
+      var data = event.data;
+      if (!data || data.type !== 'oral-bagrut-recording') return;
+      pendingAudio = {
+        base64: data.audioBase64,
+        mimeType: data.mimeType,
+        duration: data.durationSeconds
+      };
+      var blob = base64ToBlob(pendingAudio.base64, pendingAudio.mimeType);
+      var url = URL.createObjectURL(blob);
+      document.getElementById('audioPreview').src = url;
+      document.getElementById('filePreview').classList.remove('hidden');
+      document.getElementById('status').textContent = 'Recording received (' + formatTime(pendingAudio.duration) + '). Submit when ready.';
+      document.getElementById('submitBtn').classList.remove('hidden');
+    });
+
+    function base64ToBlob(base64, mimeType) {
+      var byteChars = atob(base64);
+      var byteNumbers = new Array(byteChars.length);
+      for (var i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
+      var byteArray = new Uint8Array(byteNumbers);
+      return new Blob([byteArray], { type: mimeType });
+    }
+
+    function onFileSelected(event) {
+      var file = event.target.files[0];
+      if (!file) return;
+      var url = URL.createObjectURL(file);
+      var audioEl = document.getElementById('audioPreview');
+      audioEl.src = url;
+      document.getElementById('filePreview').classList.remove('hidden');
+      document.getElementById('status').textContent = 'Reading file…';
+      audioEl.onloadedmetadata = function () {
+        var duration = audioEl.duration;
+        var reader = new FileReader();
+        reader.onloadend = function () {
+          pendingAudio = {
+            base64: reader.result.split(',')[1],
+            mimeType: file.type || 'audio/mpeg',
+            duration: duration
+          };
+          document.getElementById('status').textContent = 'Duration: ' + formatTime(duration) + '. Submit when ready.';
+          document.getElementById('submitBtn').classList.remove('hidden');
+        };
+        reader.readAsDataURL(file);
+      };
+    }
+
+    function formatTime(sec) {
+      var m = Math.floor(sec / 60);
+      var s = Math.floor(sec % 60);
+      return m + ':' + (s < 10 ? '0' : '') + s;
+    }
+
+    function resetUploadUI() {
+      pendingAudio = null;
+      document.getElementById('audioFile').value = '';
+      document.getElementById('filePreview').classList.add('hidden');
+      document.getElementById('submitBtn').classList.add('hidden');
+      document.getElementById('status').textContent = '';
+    }
+
+    function submitRecording() {
+      if (!pendingAudio) { alert('No recording yet.'); return; }
+      document.getElementById('status').textContent = 'Uploading and grading — this can take a moment…';
+      document.getElementById('submitBtn').disabled = true;
+
+      var payload = {
+        email: currentEmail,
+        studentName: currentStudentName,
+        questionId: currentQuestion.id,
+        durationSeconds: Math.round(pendingAudio.duration),
+        audioBase64: pendingAudio.base64,
+        mimeType: pendingAudio.mimeType,
+        isFirstAttempt: isFirstAttemptOnThisQuestion
+      };
+      google.script.run
+        .withSuccessHandler(handleResult)
+        .withFailureHandler(function (err) {
+          document.getElementById('status').textContent = 'Error: ' + err.message;
+          document.getElementById('submitBtn').disabled = false;
+        })
+        .processSubmission(payload);
+      isFirstAttemptOnThisQuestion = false;
+    }
+
+    function handleResult(result) {
+      document.getElementById('questionCard').classList.add('hidden');
+      document.getElementById('resultsCard').classList.remove('hidden');
+      document.getElementById('submitBtn').disabled = false;
+
+      var html = '';
+      if (result.zero) {
+        html += '<div class="zero-banner">Score: 0 — ' + escapeHtml(result.reason) + '</div>';
+        if (result.transcript) {
+          html += '<div class="transcript">' + escapeHtml(result.transcript) + '</div>';
+        }
+      } else {
+        if (result.lengthFeedback && result.lengthFeedback.message) {
+          html += '<div class="length-note ' + result.lengthFeedback.type + '">' + escapeHtml(result.lengthFeedback.message) + '</div>';
+        }
+        html += '<div class="composite"><div class="num">' + result.composite + '</div><div>Overall score</div></div>';
+        html += criterionBlock('Topic Development', result.topicDevelopment);
+        html += criterionBlock('Delivery', result.delivery);
+        html += criterionBlock('Vocabulary', result.vocabulary);
+        html += criterionBlock('Language', result.language);
+        if (result.topicDevelopment.partialAnswerApplied) {
+          html += '<div class="length-note warning">Only part of the question was addressed — Topic Development was reduced by 50%. ' + escapeHtml(result.topicDevelopment.partialAnswerNote || '') + '</div>';
+        }
+        html += '<h4>Transcript</h4><div class="transcript">' + escapeHtml(result.transcript) + '</div>';
+      }
+      document.getElementById('resultsContent').innerHTML = html;
+    }
+
+    function criterionBlock(name, data) {
+      return '<div class="score-row"><div><div class="score-name">' + name + '</div>' +
+        '<div class="feedback-text">' + escapeHtml(data.feedback) + '</div></div>' +
+        '<div class="score-value">' + data.score + '</div></div>';
+    }
+
+    function nextQuestion() {
+      loadNextQuestion();
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      var div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>
